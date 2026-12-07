@@ -536,6 +536,31 @@ function getCaptureConstraints() {
   };
 }
 
+function preferHardwareCodec(pc) {
+  if (!pc || typeof RTCRtpSender === 'undefined' || !RTCRtpSender.getCapabilities) return;
+  const caps = RTCRtpSender.getCapabilities('video');
+  if (!caps || !caps.codecs) return;
+
+  const h264 = [];
+  const vp9 = [];
+  const others = [];
+  for (const codec of caps.codecs) {
+    const mime = (codec.mimeType || '').toLowerCase();
+    if (mime === 'video/h264') h264.push(codec);
+    else if (mime === 'video/vp9') vp9.push(codec);
+    else others.push(codec);
+  }
+  const preferred = [...h264, ...vp9, ...others];
+
+  for (const transceiver of pc.getTransceivers()) {
+    if (transceiver.sender?.track?.kind === 'video' && transceiver.setCodecPreferences) {
+      try {
+        transceiver.setCodecPreferences(preferred);
+      } catch (_) {}
+    }
+  }
+}
+
 async function applyCallBitrate(call) {
   const pc = call.peerConnection;
   if (!pc) return;
@@ -547,6 +572,7 @@ async function applyCallBitrate(call) {
       if (!params.encodings || params.encodings.length === 0) {
         params.encodings = [{}];
       }
+      params.degradationPreference = 'maintain-framerate';
       params.encodings[0].maxBitrate = preset.bitrate;
       params.encodings[0].maxFramerate = Number(el.fpsSelect.value) || 60;
       try {
@@ -562,6 +588,9 @@ function callViewer(viewerId) {
   const call = state.peer.call(viewerId, state.localStream);
   if (!call) return;
   state.outgoingCalls.set(viewerId, call);
+  if (call.peerConnection) {
+    preferHardwareCodec(call.peerConnection);
+  }
   setTimeout(() => applyCallBitrate(call), 400);
   call.on('close', () => closeOutgoingCall(viewerId));
   call.on('error', () => closeOutgoingCall(viewerId));
@@ -617,6 +646,9 @@ async function startShare() {
 
     const videoTrack = stream.getVideoTracks()[0];
     if (videoTrack) {
+      if ('contentHint' in videoTrack) {
+        videoTrack.contentHint = 'motion';
+      }
       videoTrack.onended = () => stopShare();
     }
 
