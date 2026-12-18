@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StreamCord — 서버리스 실시간 화면 공유</title>
+  <title>StreamCord — 고화질 P2P 화면 공유</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
@@ -15,7 +15,7 @@
         <div class="logo-badge">LIVE</div>
         <h1>StreamCord</h1>
       </div>
-      <p class="join-desc">별도 서버나 설치 없이 브라우저에서 창/화면과 시스템 오디오를 P2P로 실시간 공유하세요.</p>
+      <p class="join-desc">고비트레이트 · 저지연 WebRTC 엔진으로 화면과 시스템 오디오를 선명하게 공유하세요.</p>
 
       <form id="joinForm" class="join-form">
         <label class="field-label">
@@ -36,7 +36,7 @@
     </div>
   </div>
 
-  <!-- Main Discord-like App -->
+  <!-- Main App -->
   <div id="appShell" class="app-shell hidden">
     <!-- Left Sidebar -->
     <aside class="sidebar-left">
@@ -62,39 +62,75 @@
 
       <!-- Stream Quality Controls -->
       <div class="stream-settings-card">
-        <div class="settings-title">화면 공유 설정</div>
+        <div class="settings-title">송출 품질 설정</div>
+
         <div class="settings-grid">
           <label class="mini-field">
             <span>해상도</span>
             <select id="resolutionSelect">
-              <option value="720">720p (HD)</option>
-              <option value="1080" selected>1080p (FHD)</option>
-              <option value="1440">1440p (QHD)</option>
+              <option value="720">720p</option>
+              <option value="1080" selected>1080p</option>
+              <option value="1440">1440p</option>
               <option value="source">원본</option>
             </select>
           </label>
           <label class="mini-field">
             <span>프레임</span>
             <select id="fpsSelect">
-              <option value="15">15 FPS</option>
               <option value="30">30 FPS</option>
               <option value="60" selected>60 FPS</option>
             </select>
           </label>
         </div>
 
-        <label class="mini-field">
-          <span>인코딩 코덱</span>
-          <select id="codecSelect">
-            <option value="h264" selected>H.264 (GPU 가속 우선)</option>
-            <option value="vp8">VP8 (초저지연 · 고CPU)</option>
-            <option value="vp9">VP9 (고화질)</option>
-          </select>
-        </label>
+        <div class="settings-grid">
+          <label class="mini-field">
+            <span>목표 비트레이트</span>
+            <select id="bitrateSelect">
+              <option value="4000">4 Mbps</option>
+              <option value="8000">8 Mbps</option>
+              <option value="12000" selected>12 Mbps</option>
+              <option value="20000">20 Mbps</option>
+            </select>
+          </label>
+          <label class="mini-field">
+            <span>인코딩 코덱</span>
+            <select id="codecSelect">
+              <option value="h264" selected>H.264 (GPU)</option>
+              <option value="vp9">VP9 (고화질)</option>
+              <option value="vp8">VP8 (저지연)</option>
+              <option value="av1">AV1</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="settings-grid">
+          <label class="mini-field">
+            <span>품질 유지 기준</span>
+            <select id="degradationSelect">
+              <option value="maintain-resolution" selected>해상도 고정</option>
+              <option value="maintain-framerate">프레임 고정</option>
+              <option value="balanced">균형</option>
+            </select>
+          </label>
+          <label class="mini-field">
+            <span>수신 버퍼</span>
+            <select id="bufferSelect">
+              <option value="0.08" selected>부드럽게 (80ms)</option>
+              <option value="0.03">빠르게 (30ms)</option>
+              <option value="0">초저지연 (0ms)</option>
+            </select>
+          </label>
+        </div>
 
         <label class="toggle-row">
           <span>시스템/창 오디오 포함</span>
           <input id="audioToggle" type="checkbox" checked />
+        </label>
+
+        <label class="toggle-row">
+          <span>내 화면 미리보기 끄기 (성능↑)</span>
+          <input id="disablePreviewToggle" type="checkbox" />
         </label>
 
         <div class="share-actions">
@@ -151,8 +187,8 @@
               <line x1="12" y1="17" x2="12" y2="21"/>
             </svg>
           </div>
-          <h2>현재 공유 중인 화면이 없습니다</h2>
-          <p>왼쪽 하단에서 해상도와 FPS를 선택한 뒤 <strong>화면 공유 시작</strong>을 눌러 창이나 화면을 공유해보세요.</p>
+          <h2 id="emptyTitle">현재 공유 중인 화면이 없습니다</h2>
+          <p id="emptyDesc">왼쪽 설정을 확인한 뒤 <strong>화면 공유 시작</strong>을 눌러 창이나 화면을 공유해보세요.</p>
           <button id="emptyShareBtn" class="btn btn-primary">내 화면 공유하기</button>
         </div>
 
@@ -161,12 +197,15 @@
           브라우저 정책으로 음소거되었습니다 — 클릭해서 소리 켜기
         </button>
 
-        <!-- Stats Overlay -->
+        <!-- Detailed Stats Overlay -->
         <div id="statsOverlay" class="stats-overlay hidden">
-          <div><strong>연결 상태:</strong> <span id="statConn">-</span></div>
+          <div><strong>연결:</strong> <span id="statConn">-</span></div>
+          <div><strong>코덱:</strong> <span id="statCodec">-</span></div>
           <div><strong>해상도:</strong> <span id="statRes">-</span></div>
           <div><strong>FPS:</strong> <span id="statFps">-</span></div>
           <div><strong>비트레이트:</strong> <span id="statBitrate">-</span></div>
+          <div><strong>제한 원인:</strong> <span id="statLimit">-</span></div>
+          <div><strong>손실 / 드랍:</strong> <span id="statLoss">-</span></div>
         </div>
 
         <!-- Player Controls -->
